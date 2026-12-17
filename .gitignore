@@ -1,0 +1,6 @@
+_site/
+upstream/
+data.json
+sprites.json
+sprite_*.webp
+__pycache__/

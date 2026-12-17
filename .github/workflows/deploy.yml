@@ -1,0 +1,71 @@
+# 매일 새벽(한국 시간 01:20) 원 저장소(freeworldtft/freeworld-tft)의 data 브랜치에서 최신 데이터와 아이콘을 받아
+# 스프라이트를 만들고 GitHub Pages에 배포합니다. main 브랜치에 푸시해도 즉시 배포됩니다.
+name: 사이트 배포 (매일 데이터 갱신)
+
+on:
+  schedule:
+    - cron: "20 16 * * *"   # UTC 16:20 = 한국 시간 01:20 (원 저장소는 00:00에 갱신, 최대 40분 소요)
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 원 저장소 data 브랜치 받기
+        run: git clone --depth 1 --branch data https://github.com/freeworldtft/freeworld-tft upstream
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pillow 설치
+        run: pip install "pillow>=10"
+
+      - name: 사이트 조립 (페이지 + 데이터 + 스프라이트)
+        run: |
+          mkdir -p _site
+          cp index.html app.css app.js _site/
+          [ -f apple-touch-icon.png ] && cp apple-touch-icon.png _site/ || true
+          python3 tools/sprites.py upstream _site
+          cp upstream/data.json _site/data.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open('_site/data.json'))
+          need = ['meta','units','traits','items','augs','uL','tL','comps','collab','itemTier','augTier']
+          missing = [k for k in need if k not in d]
+          assert not missing, f'data.json 키 누락: {missing}'
+          assert len(d['comps']) >= 10, f'조합 수가 너무 적음: {len(d["comps"])}'
+          print('데이터', d['meta'].get('date'), '패치', d['meta'].get('patch'), '조합', len(d['comps']))
+          PY
+
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
